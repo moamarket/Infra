@@ -1,0 +1,47 @@
+# EC2 한 대에서 스프링과 MySQL을 띄운다 (Backend ADR-011, D-46).
+# Backend 레포를 이 레포 옆(../Backend)에 클론해 두고 거기서 이미지를 만든다.
+# 비밀 값은 같은 폴더의 .env에만 둔다 (.env.example 참고, 레포에 안 올림)
+services:
+  app:
+    build: ${BACKEND_DIR:-../Backend}
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/moa
+      SPRING_DATASOURCE_USERNAME: moa
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env에 넣어 주세요}
+      TZ: Asia/Seoul
+      # 1GB 서버에서 MySQL과 나눠 쓰려고 힙을 묶는다 (ADR-011 메모리 부족 시나리오)
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx512m}
+    ports:
+      # Vercel rewrites가 들어오는 문. 보안 그룹에서 연다
+      - '8080:8080'
+    volumes:
+      # 업로드 사진. 컨테이너를 다시 만들어도 남는다 (ADR-009)
+      - uploads:/app/uploads
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    # 메모리를 아끼려고 성능 스키마를 끈다 (학습용 1대 서버)
+    command: --performance-schema=OFF
+    environment:
+      MYSQL_DATABASE: moa
+      MYSQL_USER: moa
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env에 넣어 주세요}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD를 .env에 넣어 주세요}
+      TZ: Asia/Seoul
+    # 포트를 밖으로 열지 않는다. app만 compose 네트워크로 붙는다
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost']
+      interval: 5s
+      retries: 20
+
+volumes:
+  uploads:
+  mysql-data:
